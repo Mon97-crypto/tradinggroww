@@ -51,9 +51,10 @@ def trading_days(start: date, n: int, holidays: frozenset[date] = frozenset()) -
 
 
 def synthetic_session(day: date, open_px: float, rng: random.Random, interval: int = 5,
-                      daily_vol: float = 0.009) -> list[Candle]:
-    """One 09:15–15:30 session. daily_vol ≈ NIFTY's ~0.9% daily stdev."""
-    n = 375 // interval
+                      daily_vol: float = 0.009, open_hm: tuple[int, int] = (9, 15),
+                      minutes: int = 375) -> list[Candle]:
+    """One session (default NSE 09:15–15:30). daily_vol ≈ NIFTY's ~0.9% daily stdev."""
+    n = minutes // interval
     sub = 5  # sub-steps per candle for realistic highs/lows
     step_vol = daily_vol / math.sqrt(n * sub)
     regime = rng.random()
@@ -62,7 +63,7 @@ def synthetic_session(day: date, open_px: float, rng: random.Random, interval: i
         drift = rng.choice([-1, 1]) * daily_vol * rng.uniform(0.6, 1.4) / (n * sub)
     elif regime > 0.85:  # high-vol chop
         step_vol *= 1.5
-    px, out, t = open_px * (1 + rng.gauss(0, daily_vol / 3)), [], datetime.combine(day, datetime.min.time()).replace(hour=9, minute=15)
+    px, out, t = open_px * (1 + rng.gauss(0, daily_vol / 3)), [], datetime.combine(day, datetime.min.time()).replace(hour=open_hm[0], minute=open_hm[1])
     for _ in range(n):
         o = hi = lo = px
         for _ in range(sub):
@@ -74,11 +75,12 @@ def synthetic_session(day: date, open_px: float, rng: random.Random, interval: i
 
 
 def synthetic_history(days: int, start: date = date(2026, 1, 5), open_px: float = 25800.0,
-                      seed: int = 7, interval: int = 5) -> list[Candle]:
+                      seed: int = 7, interval: int = 5, open_hm: tuple[int, int] = (9, 15),
+                      minutes: int = 375, daily_vol: float = 0.009) -> list[Candle]:
     rng = random.Random(seed)
     out, px = [], open_px
     for d in trading_days(start, days):
-        s = synthetic_session(d, px, rng, interval)
+        s = synthetic_session(d, px, rng, interval, daily_vol, open_hm, minutes)
         out.extend(s)
         px = s[-1].close
     return out

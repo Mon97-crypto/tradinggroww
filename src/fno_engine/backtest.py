@@ -9,9 +9,9 @@ import statistics
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from . import optsim, position
+from . import equity, optsim, position
 from .config import Config
-from .data import by_day
+from .data import by_day, synthetic_history
 from .models import Candle, Position
 from .planner import build_plan, choose_option
 from .risk import RiskManager
@@ -63,7 +63,8 @@ class Report:
 def run(candles: list[Candle], cfg: Config, slippage: float = 0.10) -> Report:
     rep = Report()
     risk = RiskManager(cfg)
-    strat = OrbStrategy(cfg.strategy)
+    strat = OrbStrategy(cfg.strategy, cfg.market.session_open)
+    stock = cfg.asset == "stock"
     step = timedelta(minutes=cfg.strategy.interval_minutes)
     for day, session in by_day(candles).items():
         if day.weekday() >= 5 or day in cfg.holidays:
@@ -74,17 +75,20 @@ def run(candles: list[Candle], cfg: Config, slippage: float = 0.10) -> Report:
         for i, c in enumerate(session):
             close_ts = c.ts + step  # decisions happen when the candle completes
             if pos is not None:
-                lo_s, hi_s = (c.low, c.high)
-                q = pos.plan.option
-                p_hi = optsim.reprice(q, hi_s if q.right == "CE" else lo_s, close_ts, cfg)
-                p_lo = optsim.reprice(q, lo_s if q.right == "CE" else hi_s, close_ts, cfg)
-                last = optsim.reprice(q, c.close, close_ts, cfg)
+                if stock:
+                    p_lo, p_hi, last = c.low, c.high, c.close
+                else:
+                    q = pos.plan.option
+                    p_hi = optsim.reprice(q, c.high if q.right == "CE" else c.low, close_ts, cfg)
+                    p_lo = optsim.reprice(q, c.low if q.right == "CE" else c.high, close_ts, cfg)
+                    last = optsim.reprice(q, c.close, close_ts, cfg)
                 reason = position.update(pos, cfg, close_ts, p_lo, p_hi, last)
                 if reason is None and i == len(session) - 1:
                     reason = "square_off"
                 if reason:
                     px = position.exit_price_for(pos, reason, last)
-                    px = px - slippage if reason in ("stop", "square_off") else px
+                    slip = 0.01 if stock else slippage
+                    px = px - slip if reason in ("stop", "square_off") else px
                     net = position.close(pos, cfg, close_ts, max(0.05, px), reason)
                     risk.on_exit(pos.plan, net)
                     rep.trades.append(pos)
@@ -95,22 +99,33 @@ def run(candles: list[Candle], cfg: Config, slippage: float = 0.10) -> Report:
                 continue
             sig = type(sig)(close_ts, sig.side, sig.setup, sig.underlying_price, sig.underlying_stop, sig.reason)
             cash = cfg.capital + risk.state.realized
-            chain = optsim.synthetic_chain(c.close, close_ts, cfg)
-            opt = choose_option(sig, chain, cfg, cash)
-            if not opt:
-                rep.refusals["no affordable option"] = rep.refusals.get("no affordable option", 0) + 1
-                continue
-            plan, why = build_plan(sig, opt, cfg, cash)
+            if stock:
+                plan, why = equity.build_plan(sig, equity.stock_quote(cfg.strategy.underlying, c.close), cfg, cash)
+            else:
+                opt = choose_option(sig, optsim.synthetic_chain(c.close, close_ts, cfg), cfg, cash)
+                plan, why = build_plan(sig, opt, cfg, cash) if opt else (None, "no affordable option")
             if not plan:
-                rep.refusals[why.split("(")[0].strip()] = rep.refusals.get(why.split("(")[0].strip(), 0) + 1
+                key = why.split("(")[0].split(" — ")[0].strip()
+                rep.refusals[key] = rep.refusals.get(key, 0) + 1
                 continue
             ok, why = risk.check(plan, close_ts)
             if not ok:
                 key = why.split("(")[0].split("₹")[0].strip()
                 rep.refusals[key] = rep.refusals.get(key, 0) + 1
                 continue
-            pos = position.open_position(plan, close_ts, plan.entry + slippage)
+            pos = position.open_position(plan, close_ts, plan.entry + (0.01 if stock else slippage))
             risk.on_entry(plan)
         s = risk.state
         rep.days.append(DayResult(day, round(s.realized, 2), s.trades, s.halted))
     return rep
+
+
+def synthetic_for(cfg: Config, days: int, seed: int) -> list[Candle]:
+    """Synthetic candles shaped for the configured market (NSE index or a US ETF)."""
+    o, c = cfg.market.session_open, cfg.market.session_close
+    minutes = (c.hour * 60 + c.minute) - (o.hour * 60 + o.minute)
+    if cfg.asset == "stock":
+        px = float(cfg.ibkr.get("synthetic_price", 28.0))
+        return synthetic_history(days, open_px=px, seed=seed, open_hm=(o.hour, o.minute), minutes=minutes,
+                                 daily_vol=0.011)
+    return synthetic_history(days, seed=seed, open_hm=(o.hour, o.minute), minutes=minutes)

@@ -1,7 +1,7 @@
-"""Opening-range breakout with trend + VWAP confirmation, on the index (NIFTY by default).
+"""Opening-range breakout with trend + VWAP confirmation (NIFTY index by default; any symbol works).
 
 Rules (all on COMPLETED candles):
-  * Opening range = high/low of the first `opening_range_minutes` (09:15–09:30).
+  * Opening range = high/low of the first `opening_range_minutes` after the session open.
   * Skip the day if the range is too narrow (chop) or too wide (stop too far).
   * LONG  (buy CE): a candle closes above the range high, above VWAP, with EMA fast > EMA slow.
   * SHORT (buy PE): a candle closes below the range low, below VWAP, with EMA fast < EMA slow.
@@ -23,8 +23,9 @@ SESSION_OPEN = time(9, 15)
 class OrbStrategy:
     name = "orb_vwap_ema"
 
-    def __init__(self, cfg: Strategy):
+    def __init__(self, cfg: Strategy, session_open: time = SESSION_OPEN):
         self.cfg = cfg
+        self.session_open = session_open
         self.fired: set[str] = set()
 
     def reset(self) -> None:
@@ -32,7 +33,7 @@ class OrbStrategy:
 
     def opening_range(self, candles: list[Candle]) -> tuple[float, float] | None:
         n = self.cfg.opening_range_minutes // self.cfg.interval_minutes
-        first = [c for c in candles if c.ts.time() >= SESSION_OPEN][:n]
+        first = [c for c in candles if c.ts.time() >= self.session_open][:n]
         if len(first) < n:
             return None
         return max(c.high for c in first), min(c.low for c in first)

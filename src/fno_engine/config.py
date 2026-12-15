@@ -37,6 +37,26 @@ class Costs:
 
 
 @dataclass(frozen=True)
+class IbkrCosts:
+    """IBKR Pro 'Fixed' US-stock pricing + US regulatory sell-side fees."""
+    per_share: float = 0.0035          # IBKR Pro Tiered (<=300k shares/month)
+    min_per_order: float = 0.35
+    max_pct_of_value: float = 0.01
+    third_party_per_share: float = 0.003  # Tiered adds exchange + clearing fees (approx.)
+    sec_fee_rate: float = 0.0000278      # on sell value; SEC changes it yearly
+    finra_taf_per_share: float = 0.000166  # on shares sold
+    finra_taf_max: float = 8.30
+
+
+@dataclass(frozen=True)
+class Market:
+    timezone: str = "Asia/Kolkata"
+    session_open: time = time(9, 15)
+    session_close: time = time(15, 30)
+    currency: str = "INR"
+
+
+@dataclass(frozen=True)
 class Risk:
     max_loss_per_trade: float = 250.0
     daily_loss_limit: float = 400.0
@@ -76,13 +96,21 @@ class Config:
     mode: str
     risk: Risk
     strategy: Strategy
-    costs: Costs
+    costs: Costs | IbkrCosts
     instruments: dict[str, Instrument]
     holidays: frozenset[date] = field(default_factory=frozenset)
+    market: Market = field(default_factory=Market)
+    asset: str = "option"    # "option" (index options, Groww) or "stock" (cash equities/ETFs, IBKR)
+    broker: str = "groww"    # "groww" or "ibkr"
+    ibkr: dict = field(default_factory=dict)
 
     @property
     def instrument(self) -> Instrument:
         return self.instruments[self.strategy.underlying]
+
+    @property
+    def cur(self) -> str:
+        return "₹" if self.market.currency == "INR" else "$"
 
 
 def load(path: str | Path | None = None) -> Config:
@@ -91,17 +119,25 @@ def load(path: str | Path | None = None) -> Config:
     acc, r, s = raw["account"], raw["risk"], raw["strategy"]
     time_keys = {"entry_start", "entry_end", "square_off", "expiry_day_cutoff"}
     risk = Risk(**{k: (_t(v) if k in time_keys else v) for k, v in r.items()})
+    m = raw.get("market", {})
+    market = Market(**{k: (_t(v) if k in ("session_open", "session_close") else v) for k, v in m.items()})
+    broker = acc.get("broker", "groww")
+    cost_cls = IbkrCosts if broker == "ibkr" else Costs
     cfg = Config(
         capital=float(acc["capital"]),
         daily_profit_target=float(acc["daily_profit_target"]),
         mode=acc.get("mode", "paper"),
         risk=risk,
         strategy=Strategy(**s),
-        costs=Costs(**raw.get("costs", {})),
+        costs=cost_cls(**raw.get("costs", {})),
         instruments={
             k: Instrument(name=k, **v) for k, v in raw.get("instruments", {}).items()
         },
         holidays=frozenset(date.fromisoformat(d) for d in raw.get("calendar", {}).get("holidays", [])),
+        market=market,
+        asset=acc.get("asset", "option"),
+        broker=broker,
+        ibkr=raw.get("ibkr", {}),
     )
     validate(cfg)
     return cfg
@@ -121,7 +157,13 @@ def validate(cfg: Config) -> None:
         errs.append("daily_loss_limit must be <= 10% of capital")
     if not 0 < cfg.risk.max_capital_per_trade <= 1:
         errs.append("max_capital_per_trade must be in (0, 1]")
-    if cfg.strategy.underlying not in cfg.instruments:
+    if cfg.asset not in ("option", "stock"):
+        errs.append("account.asset must be 'option' or 'stock'")
+    if cfg.broker not in ("groww", "ibkr"):
+        errs.append("account.broker must be 'groww' or 'ibkr'")
+    if cfg.broker == "ibkr" and cfg.asset != "stock":
+        errs.append("IBKR profile supports asset='stock' only (LRS forbids derivatives/margin abroad)")
+    if cfg.asset == "option" and cfg.strategy.underlying not in cfg.instruments:
         errs.append(f"no [instruments.{cfg.strategy.underlying}] section")
     if errs:
         raise ValueError("Invalid config: " + "; ".join(errs))

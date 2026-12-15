@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .config import Costs
+from .config import Costs, IbkrCosts
 
 
 @dataclass(frozen=True)
@@ -24,8 +24,21 @@ class Charges:
         return self.brokerage + self.stt + self.exchange + self.sebi + self.stamp + self.gst
 
 
-def round_trip(buy_price: float, sell_price: float, qty: int, costs: Costs, kind: str = "option") -> Charges:
-    """Charges for one buy order and one sell order of `qty` units (options: price = premium)."""
+def _ibkr_commission(price: float, qty: float, c: IbkrCosts) -> float:
+    value = price * qty
+    return min(max(c.min_per_order, c.per_share * qty), c.max_pct_of_value * value) + c.third_party_per_share * qty
+
+
+def round_trip(buy_price: float, sell_price: float, qty: int, costs: Costs | IbkrCosts,
+               kind: str = "option") -> Charges:
+    """Charges for one buy order and one sell order of `qty` units (options: price = premium).
+
+    With IbkrCosts: brokerage = IBKR commission both sides, exchange = SEC fee + FINRA TAF on the sell.
+    """
+    if isinstance(costs, IbkrCosts):
+        comm = _ibkr_commission(buy_price, qty, costs) + _ibkr_commission(sell_price, qty, costs)
+        reg = sell_price * qty * costs.sec_fee_rate + min(costs.finra_taf_max, qty * costs.finra_taf_per_share)
+        return Charges(comm, 0.0, reg, 0.0, 0.0, 0.0)
     if kind not in ("option", "future"):
         raise ValueError("kind must be 'option' or 'future'")
     buy_val, sell_val = buy_price * qty, sell_price * qty

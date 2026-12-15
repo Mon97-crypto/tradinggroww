@@ -5,7 +5,34 @@ from . import costs as C
 from .config import Config
 
 
+def report_stock(cfg: Config, price: float) -> str:
+    c, cap = cfg.cur, cfg.capital
+    qty = max(1, int(cap * cfg.risk.max_capital_per_trade // price))
+    ch = C.round_trip(price, price, qty, cfg.costs).total
+    be = C.breakeven_exit(price, qty, cfg.costs)
+    need = C.exit_for_net(price, qty, cfg.daily_profit_target, cfg.costs)
+    daily = cfg.daily_profit_target / cap
+    return "\n".join([
+        f"Target: {c}{cfg.daily_profit_target:.2f}/day on {c}{cap:,.2f} = {daily:.2%} per day "
+        f"= {(1 + daily) ** 250 - 1:.1%} a year compounded.",
+        f"{qty} share(s) of {cfg.strategy.underlying} at {c}{price:.2f} = {c}{qty * price:,.2f} position.",
+        f"IBKR commissions + fees for one round trip: {c}{ch:.2f} ({ch / (qty * price):.2%} of the position).",
+        f"Breakeven exit {c}{be:.2f} (+{be / price - 1:.2%}); to net {c}{cfg.daily_profit_target:.2f}: "
+        f"{c}{need:.2f} (+{need / price - 1:.2%}).",
+        "",
+        "Before the first trade, from India:",
+        "  • Sending money abroad (LRS) costs a bank/wire fee plus ~0.5–1% FX markup each way — on ₹10,000 that",
+        "    can be ₹1,000+ round trip, i.e. ~100 days of the ₹10 target.",
+        "  • LRS allows buying shares with your own money only: no margin, no shorting, no options/futures abroad.",
+        "  • Cash account: sale proceeds settle T+1, so you can recycle the same money once a day at most.",
+        "  • Gains are taxable in India and foreign holdings must be reported in Schedule FA of your ITR.",
+        "This profile is for PAPER trading — to learn whether the setup has an edge before any money moves.",
+    ])
+
+
 def report(cfg: Config, premium: float = 80.0) -> str:
+    if cfg.asset == "stock":
+        return report_stock(cfg, premium if premium != 80.0 else float(cfg.ibkr.get("synthetic_price", 28.0)))
     lot = cfg.instrument.lot_size
     qty = lot
     ch = C.round_trip(premium, premium, qty, cfg.costs).total

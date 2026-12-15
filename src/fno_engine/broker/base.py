@@ -52,3 +52,7 @@ class Executor(ABC):
 
     def cancel_protection(self, order_id: str | None) -> None:
         return None
+
+    def is_flat(self, symbol: str) -> bool | None:
+        """True if the broker shows no position (e.g. the exchange stop fired). None = unknown."""
+        return None

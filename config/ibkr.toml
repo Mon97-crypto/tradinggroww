@@ -1,0 +1,72 @@
+# IBKR PAPER profile — US stocks/ETFs, long only, cash only (what LRS allows a resident Indian).
+# Use:  fno --config config/ibkr.toml backtest | doctor | paper
+
+[account]
+broker = "ibkr"
+asset = "stock"
+mode = "paper"                 # the IBKR adapter refuses non-paper accounts regardless
+capital = 115.0                # USD ≈ ₹10,000. Paper accounts start with $1M; the engine only uses THIS much.
+daily_profit_target = 0.12     # USD ≈ ₹10 — no new entries once reached
+
+[market]
+timezone = "America/New_York"
+session_open = "09:30"
+session_close = "16:00"
+currency = "USD"
+
+[ibkr]
+host = "127.0.0.1"
+port = 7497                    # TWS paper; IB Gateway paper = 4002
+client_id = 17
+market_data_type = 1           # 1 = live (needs a US data subscription), 3 = delayed 15 min (free, useless for intraday entries)
+synthetic_price = 28.0         # starting price for synthetic backtests
+
+[risk]
+max_loss_per_trade = 5.0       # USD at the stop, commissions included (≈4.3% of capital)
+daily_loss_limit = 8.0
+max_trades_per_day = 1         # cash account: proceeds settle T+1, so one round trip per day avoids good-faith violations
+max_capital_per_trade = 0.90
+min_reward_risk = 1.5
+entry_start = "09:45"
+entry_end = "15:00"
+square_off = "15:50"
+expiry_day_cutoff = "15:00"    # unused for stocks
+learning_window = 20
+learning_min_trades = 8
+
+[strategy]
+# A liquid, low-priced ETF so whole shares fit the capital. SPY (~$600+) or QQQ (~$500+) cannot be bought
+# with $115. Check the price before trading and change this if needed.
+underlying = "SCHB"            # Schwab US Broad Market ETF
+interval_minutes = 5
+opening_range_minutes = 15     # 09:30–09:45
+ema_fast = 9
+ema_slow = 21
+require_vwap = true
+min_range_points = 0.06        # in dollars for this ETF
+max_range_points = 0.60
+stop_atr_mult = 1.0
+target_r = 2.0
+trail_to_breakeven_at_r = 1.0
+target_delta = 1.0             # unused for stocks
+min_delta = 0.0
+assumed_iv = 0.18              # unused for stocks
+
+[costs]
+# IBKR Pro Tiered, US stocks. Verify on IBKR's commissions page.
+per_share = 0.0035
+min_per_order = 0.35
+max_pct_of_value = 0.01
+third_party_per_share = 0.003
+sec_fee_rate = 0.0000278
+finra_taf_per_share = 0.000166
+finra_taf_max = 8.30
+
+[calendar]
+# NYSE full closures, plus early-close (1 p.m.) days, which the engine simply skips. Verify against nyse.com.
+holidays = [
+  "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25", "2026-06-19", "2026-07-03",
+  "2026-09-07", "2026-11-26", "2026-11-27", "2026-12-24", "2026-12-25",
+  "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31", "2027-06-18", "2027-07-05",
+  "2027-09-06", "2027-11-25", "2027-11-26", "2027-12-24",
+]

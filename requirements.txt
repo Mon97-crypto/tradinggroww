@@ -1,3 +1,4 @@
 growwapi>=1.5
 pyotp>=2.9
+ib_async>=2.0
 pytest>=8

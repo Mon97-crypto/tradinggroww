@@ -1,4 +1,4 @@
-# tradinggroww — Indian F&O intraday engine for Groww
+# tradinggroww — intraday engine: NSE options on Groww, US ETFs on IBKR paper
 
 An index-options (NIFTY by default) intraday trading engine for the Groww Trade API. It **paper trades by
 default**, measures every result **net of Groww charges**, and has a risk gate that can only say no.
@@ -74,6 +74,46 @@ On synthetic random-walk data (250 sessions × 20 seeds) the system lost money i
 proves the plumbing and the cost drag, not an edge. Only real data (`fno fetch`) and paper trading can show
 whether the setup has an edge, and the engine will not let you go live without the paper trades.
 
+## IBKR paper trading (US stocks/ETFs)
+
+A second profile, `config/ibkr.toml`, runs the same strategy, risk gate and journal on a US ETF through an
+**Interactive Brokers paper account**. It is long only and cash only, because that is all India's LRS
+allows a resident to do abroad. The adapter refuses any account that isn't a paper account (`DU…`), and
+`fno live` refuses the IBKR profile.
+
+1. Open an IBKR account. In Client Portal, turn on paper trading and note your paper username.
+2. Install TWS or IB Gateway. Log in with the **paper** username, then enable the API (TWS: *File →
+   Global Configuration → API → Settings → Enable ActiveX and Socket Clients*). Ports: TWS paper 7497,
+   Gateway paper 4002. Set `port` in `config/ibkr.toml` to match.
+3. Real-time US data needs a market-data subscription. With `market_data_type = 3` you get free 15-minute
+   delayed data, which is fine to check the connection but useless for intraday entries.
+
+```bash
+pip install -e '.[ibkr,dev]'
+```
+
+```bash
+fno --config config/ibkr.toml feasibility
+```
+
+```bash
+fno --config config/ibkr.toml doctor
+```
+
+```bash
+fno --config config/ibkr.toml paper
+```
+
+Orders go to your IBKR paper account: a limit entry, a resting stop order at IB, a stop that trails to
+breakeven, and a limit exit that falls back to a market order. Add `--local-fills` to simulate fills
+without sending orders. `--capital 2000` experiments with a larger paper stake. Trades are journaled to
+`data/journal/trades_ibkr_paper.jsonl`. Review them with `fno --config config/ibkr.toml learn`.
+
+**What the numbers say:** at $115 (≈ ₹10,000) you can buy about 3 shares of a $28 ETF. IBKR's minimum
+commissions make a round trip cost ≈ $0.72, which is 0.86% of the position and about 5× the price risk of
+a sensible intraday stop. On synthetic data no trade reached its target in 250 sessions. Small-account
+intraday trading is even more cost-bound in the US than in India, before counting the LRS remittance fees.
+
 ## Ruflo + Claude Code
 
 `ruflo init` set up multi-agent orchestration: `CLAUDE.md`, `.mcp.json` (the ruflo MCP server),
@@ -84,6 +124,7 @@ building this engine:
 - `nse-fno-risk`: Indian F&O charges, lot sizes, expiries, margin realities and sizing rules
 - `nse-fno-review`: the daily and weekly journal review, with one config change at a time
 - `nse-fno-research`: how to add or optimise a setup without overfitting
+- `ibkr-paper`: the IBKR paper profile, the LRS rules for trading abroad, and US cost facts
 
 Charges, lot sizes and expiry days change with NSE/SEBI circulars and the Union Budget. Verify
 `config/engine.toml` against your Groww contract note before trading.

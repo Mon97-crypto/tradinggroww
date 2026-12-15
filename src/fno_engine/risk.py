@@ -29,6 +29,8 @@ class RiskManager:
         return self.state
 
     def is_expiry_day(self, d: date) -> bool:
+        if self.cfg.asset != "option":
+            return False
         wd = self.cfg.instrument.weekly_expiry_weekday
         return wd >= 0 and d.weekday() == wd
 
@@ -41,7 +43,7 @@ class RiskManager:
         if s.halted:
             return False, f"halted for the day: {s.halted}"
         if s.realized >= cfg.daily_profit_target:
-            return False, f"daily target ₹{cfg.daily_profit_target:.0f} reached (₹{s.realized:.2f}) — protecting it"
+            return False, f"daily target {cfg.cur}{cfg.daily_profit_target:.2f} reached ({cfg.cur}{s.realized:.2f}) — protecting it"
         if t < r.entry_start or t > r.entry_end:
             return False, f"outside entry window {r.entry_start:%H:%M}–{r.entry_end:%H:%M}"
         if self.is_expiry_day(now.date()) and t > r.expiry_day_cutoff:
@@ -53,12 +55,12 @@ class RiskManager:
         if plan.stop <= 0 or plan.stop >= plan.entry:
             return False, "plan has no valid stop"
         if plan.max_loss > r.max_loss_per_trade + 1e-6:
-            return False, f"loss at stop ₹{plan.max_loss:.0f} > max ₹{r.max_loss_per_trade:.0f}"
+            return False, f"loss at stop {cfg.cur}{plan.max_loss:.2f} > max {cfg.cur}{r.max_loss_per_trade:.2f}"
         if plan.reward / plan.max_loss < r.min_reward_risk:
             return False, "reward:risk below minimum"
         worst_day = s.realized - s.open_risk - plan.max_loss
         if worst_day < -r.daily_loss_limit:
-            return False, f"would risk breaching daily loss limit ₹{r.daily_loss_limit:.0f} (worst case ₹{worst_day:.0f})"
+            return False, f"would risk breaching daily loss limit {cfg.cur}{r.daily_loss_limit:.2f} (worst case {cfg.cur}{worst_day:.2f})"
         if plan.entry * plan.qty > cfg.capital * r.max_capital_per_trade + 1e-6:
             return False, "premium exceeds per-trade capital cap"
         return True, "ok"
@@ -74,4 +76,4 @@ class RiskManager:
         s.open_risk = max(0.0, s.open_risk - plan.max_loss)
         s.realized += net
         if s.realized <= -self.cfg.risk.daily_loss_limit:
-            s.halted = f"daily loss limit hit (₹{s.realized:.2f})"
+            s.halted = f"daily loss limit hit ({self.cfg.cur}{s.realized:.2f})"

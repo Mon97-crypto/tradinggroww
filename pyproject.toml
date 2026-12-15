@@ -5,12 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fno-engine"
 version = "0.1.0"
-description = "Indian F&O intraday trading engine for Groww (paper trading by default)"
+description = "Intraday trading engine: NSE options on Groww, US ETFs on IBKR paper (paper by default)"
 requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
 groww = ["growwapi>=1.5", "pyotp>=2.9"]
+ibkr = ["ib_async>=2.0"]
 dev = ["pytest>=8"]
 
 [project.scripts]
