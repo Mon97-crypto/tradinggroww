@@ -1,0 +1,15 @@
+# Ruflo local secrets and runtime data
+.env
+.env.local
+.env.*.local
+.claude-flow/data/
+.claude-flow/logs/
+.claude-flow/sessions/
+
+# Trading data (private, regenerated)
+data/journal/
+data/*.csv
+data/KILL
+__pycache__/
+*.egg-info/
+.pytest_cache/

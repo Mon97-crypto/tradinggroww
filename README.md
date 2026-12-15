@@ -1,0 +1,89 @@
+# tradinggroww — Indian F&O intraday engine for Groww
+
+An index-options (NIFTY by default) intraday trading engine for the Groww Trade API. It **paper trades by
+default**, measures every result **net of Groww charges**, and has a risk gate that can only say no.
+
+> **Read this first.** No code can guarantee ₹10 a day. ₹10/day on ₹10,000 is 0.1% a day, about 28% a
+> year compounded. Each round trip costs ≈ ₹59 in charges (about 6× the daily target), and one stopped-out
+> trade costs ≈ ₹450, which is 45 days of target. SEBI found about 9 in 10 individual F&O traders lose money.
+> Run `fno feasibility` and read the output before risking anything.
+
+## Quick start
+
+```bash
+pip install -e '.[groww,dev]'
+```
+
+```bash
+fno feasibility
+```
+
+```bash
+fno backtest --days 250 --seeds 20
+```
+
+```bash
+pytest
+```
+
+With Groww API credentials (set as environment variables, never committed):
+
+```bash
+export GROWW_API_KEY=...
+export GROWW_TOTP_SECRET=...
+```
+
+```bash
+fno doctor
+```
+
+```bash
+fno fetch --days 90 && fno backtest --csv data/nifty_5m.csv
+```
+
+```bash
+fno paper
+```
+
+## The path to live trading (enforced by `fno live`)
+
+1. `fno feasibility` → `fno doctor` → backtest on **real** data with `fno fetch`.
+2. `fno paper` during market hours until **≥ 20 trades** are journaled.
+3. `fno learn` → read `LEARNINGS.md`. Negative expectancy means do not go live.
+4. Set `mode = "live"` in `config/engine.toml` and `FNO_LIVE_CONFIRM=I_ACCEPT_REAL_MONEY_RISK`, then
+   run `fno live`. Each entry needs a typed `yes`. Exits never wait for you, and an exchange-side SL order
+   protects every position. Kill switch: `touch data/KILL`.
+
+## How it trades
+
+| Stage | Module | Rule |
+|---|---|---|
+| Signal | `strategy.py` | 09:15–09:30 opening range; a 5-min close beyond it, with VWAP and EMA9/21 agreeing. The range must be 25–160 points wide. |
+| Option | `planner.py` | Nearest weekly expiry (never same-day). Delta ≈ 0.40, and the premium must fit 70% of capital. |
+| Stop | `planner.py` | Underlying stop = the tighter of the OR midpoint and 1×ATR, converted to premium through delta. Capped so the net loss is ≤ ₹450. |
+| Target | `planner.py` | ≥ 2R on premium, and ≥ 1.5× net risk **after charges**. |
+| Size | `planner.py` | The smallest of max-loss, capital cap and cash. Reports which limit decided it. |
+| Gate | `risk.py` | Entry window 09:30–14:30. Max 2 trades a day. Daily loss limit ₹600. Expiry-day cutoff 13:00. **No new trades once the day is up ₹10.** |
+| Manage | `position.py` | Stop assumed before target inside a bar. Trail to charge-adjusted breakeven at +1R. Square off at 15:10. |
+| Learn | `journal.py` | Every trade is journaled. A setup with negative recent expectancy is paused automatically. |
+
+## What the backtests say (honestly)
+
+On synthetic random-walk data (250 sessions × 20 seeds) the system lost money in 16 of 20 runs: mean
+−₹7,332 a year, worst −₹20,338. Charges ran ≈ ₹62 per trade. That is what any strategy does on noise. It
+proves the plumbing and the cost drag, not an edge. Only real data (`fno fetch`) and paper trading can show
+whether the setup has an edge, and the engine will not let you go live without the paper trades.
+
+## Ruflo + Claude Code
+
+`ruflo init` set up multi-agent orchestration: `CLAUDE.md`, `.mcp.json` (the ruflo MCP server),
+`.claude-flow/` and the swarm skills. The project skills in `.claude/skills/nse-fno-*` hold what was learned
+building this engine:
+
+- `nse-fno-engine`: how to operate the engine, and the only sanctioned path to live trading
+- `nse-fno-risk`: Indian F&O charges, lot sizes, expiries, margin realities and sizing rules
+- `nse-fno-review`: the daily and weekly journal review, with one config change at a time
+- `nse-fno-research`: how to add or optimise a setup without overfitting
+
+Charges, lot sizes and expiry days change with NSE/SEBI circulars and the Union Budget. Verify
+`config/engine.toml` against your Groww contract note before trading.
