@@ -5,7 +5,9 @@
   or loosen limits in `[risk]` unless the user asks in their own words; learning may only reduce risk.
 - Never promise or imply guaranteed profits. Quote P&L net of charges (`costs.py`).
 - Groww credentials come from environment variables only; never write or echo them.
-- Project skills: `nse-fno-engine`, `nse-fno-risk`, `nse-fno-review`, `nse-fno-research`, `ibkr-paper`.
+- Project skills: `nse-fno-engine`, `nse-fno-risk`, `nse-fno-review`, `nse-fno-research`, `ibkr-paper`, `groww-pulse`.
+- Decision engine (`decision.py`, `fno decide`) and the PULSE card are read-only: never place, modify or
+  cancel orders from them, and keep the card's numbers in sync with `decision.py`.
 - Profiles: `config/engine.toml` (Groww, NSE options), `config/ibkr.toml` (IBKR paper, US ETFs, long only).
 
 # Ruflo — Claude Code Configuration

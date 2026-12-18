@@ -13,3 +13,7 @@ data/KILL
 __pycache__/
 *.egg-info/
 .pytest_cache/
+
+# Ruflo runtime state (memory DBs, policy ledger)
+.swarm/
+.claude-flow/policy/

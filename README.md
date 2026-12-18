@@ -114,6 +114,46 @@ commissions make a round trip cost ≈ $0.72, which is 0.86% of the position and
 a sensible intraday stop. On synthetic data no trade reached its target in 250 sessions. Small-account
 intraday trading is even more cost-bound in the US than in India, before counting the LRS remittance fees.
 
+## PULSE: 5–10 minute decision card (read-only)
+
+`src/fno_engine/decision.py` answers **BUY CE / BUY PE / NO TRADE** (or **HOLD / EXIT** for an open
+trade) for the next 10 minutes. It never places orders. NO TRADE is the default. A BUY needs all of these:
+- trend, VWAP and momentum all agree
+- the opening range doesn't disagree
+- |score| ≥ 0.55
+- every veto passes: time window, daily limits, overextension, capital, charges, risk, and reward:risk
+  after charges
+
+```bash
+fno decide --watch
+```
+
+```bash
+fno --capital 500 decide-eval --days 40
+```
+
+```bash
+fno decide-eval --csv data/nifty_1m.csv
+```
+
+The first command decides every minute on live Groww data. The second shows what ₹500 can do (nothing).
+The third scores the engine on real 1-minute data; set `interval_minutes = 1` before `fno fetch`.
+
+**In Chrome:** the same rules, written for Claude in Chrome, are in `.claude/skills/groww-pulse/SKILL.md`.
+Open Groww → F&O → NIFTY, set the chart to 1-minute with VWAP, EMA 9, EMA 21, RSI 14 and ATR 14, then:
+- **Saved prompt (if your Claude for Chrome supports one):** save the skill body (everything after the
+  second `---`) as a shortcut named `pulse`.
+- **Otherwise:** paste the skill body as the first message of a chat. From then on just type **PULSE**.
+- **claude.ai skill:** zip the `groww-pulse` folder and upload it in Claude's settings under Skills. Use the
+  paste method if the extension doesn't pick it up.
+
+**Honest numbers:**
+- **₹500:** 0 trades in 15,000 evaluated minutes. One NIFTY lot (65 units) caps the premium at ₹7.69,
+  which is lottery-ticket strikes only.
+- **₹10,000:** it trades in about 0.1% of minutes. Synthetic results range from −₹5,901 to +₹1,251, the
+  no-edge baseline.
+- Its strength is unproven until `decide-eval` on real data shows positive expectancy after charges.
+
 ## Ruflo + Claude Code
 
 `ruflo init` set up multi-agent orchestration: `CLAUDE.md`, `.mcp.json` (the ruflo MCP server),
@@ -125,6 +165,9 @@ building this engine:
 - `nse-fno-review`: the daily and weekly journal review, with one config change at a time
 - `nse-fno-research`: how to add or optimise a setup without overfitting
 - `ibkr-paper`: the IBKR paper profile, the LRS rules for trading abroad, and US cost facts
+- `groww-pulse`: the magic word **PULSE**, a read-only decision card from the Groww page in the browser
+
+Validated decision rules and evaluation findings are also stored in ruflo memory (namespace `trading`).
 
 Charges, lot sizes and expiry days change with NSE/SEBI circulars and the Union Budget. Verify
 `config/engine.toml` against your Groww contract note before trading.
